@@ -69,7 +69,7 @@
 // Firmware "3.1.0 Build 261011": the version is set here (major.feature.fix, history in
 // hardware/FIRMWARE_HISTORY.md); the build stamp (build date YYMMDD, ".2" for a second build that
 // day) is written by CI into build_info.h. A build made in the Arduino IDE says "dev".
-#define FIRMWARE_VERSION "3.5.1"
+#define FIRMWARE_VERSION "3.5.2"
 #if __has_include("build_info.h")
 #include "build_info.h"
 #endif
@@ -216,6 +216,29 @@ bool helloAgain = false;  // send "hello" again (the Edge AI version became know
 const unsigned long EDGE_AI_SILENT_MS = 25UL * 60000UL;
 unsigned long lastEdgeAiLineAt = 0;
 bool edgeAiLost = false;
+// The version the module last reported, kept in flash (3.5.2). After an ESP32 restart the module
+// keeps running and is only known again once it answers "VER?". Its first cough proves it is
+// connected, so the ESP32 reports this version at once instead of "not connected" until then.
+char savedEdgeAiVersion[16] = "";
+char savedEdgeAiBuild[16] = "";
+unsigned long lastEdgeAiAsk = 0;  // when "VER?" was last sent; 0 = ask on the next loop
+
+void loadSavedEdgeAi() {
+  prefs.begin("edgeai", true);
+  prefs.getString("v", savedEdgeAiVersion, sizeof(savedEdgeAiVersion));
+  prefs.getString("b", savedEdgeAiBuild, sizeof(savedEdgeAiBuild));
+  prefs.end();
+}
+
+void saveEdgeAi() {
+  if (strcmp(savedEdgeAiVersion, edgeAiVersion) == 0 && strcmp(savedEdgeAiBuild, edgeAiBuild) == 0) return;
+  strncpy(savedEdgeAiVersion, edgeAiVersion, sizeof(savedEdgeAiVersion) - 1);
+  strncpy(savedEdgeAiBuild, edgeAiBuild, sizeof(savedEdgeAiBuild) - 1);
+  prefs.begin("edgeai", false);  // written only when the module reports a new version
+  prefs.putString("v", savedEdgeAiVersion);
+  prefs.putString("b", savedEdgeAiBuild);
+  prefs.end();
+}
 
 void saveConfigCallback() { shouldSaveConfig = true; }
 
@@ -1153,6 +1176,7 @@ void runEdgeAiOta() {
   }
   reportOta("installed", nullptr);
   edgeAiVersion[0] = '\0';  // it restarts and says hello with its new version
+  savedEdgeAiVersion[0] = '\0';  // the saved one is now out of date: never report it for the new build
   showScreen("Update done", "Edge AI restarts");
   delay(1500);
 }
@@ -1169,9 +1193,8 @@ void checkEdgeAi() {
 
 /** "VER?" to the Edge AI module until it has answered (at start-up, then every 30 s). */
 void askEdgeAi() {
-  static unsigned long lastAsk = 0;
-  if (edgeAiVersion[0] || (lastAsk && millis() - lastAsk < 30000)) return;
-  lastAsk = millis();
+  if (edgeAiVersion[0] || (lastEdgeAiAsk && millis() - lastEdgeAiAsk < 30000)) return;
+  lastEdgeAiAsk = millis();
   Serial2.println("VER?");
 }
 
@@ -1335,6 +1358,7 @@ void setup() {
   Serial.println(FIRMWARE_TAG);
   EEPROM.begin(512);
   loadSavedThresholds();  // the room's own limits until the cloud sends them again
+  loadSavedEdgeAi();      // the Edge AI version last heard, reported once the module is heard again
 
   pinMode(DUST_LED_PIN, OUTPUT);
   pinMode(BUZZER_PIN, OUTPUT);
@@ -1468,12 +1492,26 @@ void handlePicoMessage() {
       helloAgain = true;  // tell the server
       Serial.printf("Edge AI %s build %s\n", edgeAiVersion, edgeAiBuild);
     }
+    saveEdgeAi();
     return;
   }
   // COUGH:<level>,<score> is a cough; MAYBE:<level>,<score> a possible cough (the model was almost
   // sure, Edge AI 3.1.0+): sent for review only, without the cough screen or chirp.
   bool possible = msg.startsWith("MAYBE:");
   if (!possible && !msg.startsWith("COUGH:")) return;
+
+  // A cough proves the module is connected, even if it has not answered "VER?" yet (the ESP32
+  // restarted while it kept running, or the ESP32-to-module wire is loose): report the version it
+  // last gave, and ask it again now instead of in up to 30 s (3.5.2).
+  if (!edgeAiVersion[0]) {
+    lastEdgeAiAsk = 0;
+    if (savedEdgeAiVersion[0]) {
+      strncpy(edgeAiVersion, savedEdgeAiVersion, sizeof(edgeAiVersion) - 1);
+      strncpy(edgeAiBuild, savedEdgeAiBuild, sizeof(edgeAiBuild) - 1);
+      helloAgain = true;  // tell the server
+      Serial.printf("Edge AI heard (a cough): %s build %s, as it last reported\n", edgeAiVersion, edgeAiBuild);
+    }
+  }
 
   int comma = msg.indexOf(',');
   int level = msg.substring(6, comma > 0 ? comma : msg.length()).toInt();
