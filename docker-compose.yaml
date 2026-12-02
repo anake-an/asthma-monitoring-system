@@ -1,5 +1,9 @@
-# Secrets come from .env next to this file (see .env.example). Never commit .env.
+# Secrets live in files, never in container env vars (docker inspect shows those):
+# secrets/ next to this file (DB passwords, tunnel token) and backend/.env (Laravel's
+# DB, mail and MQTT passwords). .env only holds non-secret values. Never commit any of them.
 
+# Laravel reads DB_PASSWORD, MAIL_PASSWORD and MQTT_PASSWORD from backend/.env (bind-mounted
+# at /var/www/html). Do not add them here: a real env var would override backend/.env.
 x-laravel-env: &laravel-env
   TZ: Asia/Kuala_Lumpur
   APP_TIMEZONE: Asia/Kuala_Lumpur
@@ -8,18 +12,15 @@ x-laravel-env: &laravel-env
   DB_PORT: 3306
   DB_DATABASE: asthma_db
   DB_USERNAME: ${DB_USERNAME}
-  DB_PASSWORD: ${DB_PASSWORD}
   MAIL_MAILER: smtp
   MAIL_HOST: smtp-relay.brevo.com
   MAIL_PORT: 587
   MAIL_USERNAME: ${MAIL_USERNAME}
-  MAIL_PASSWORD: ${MAIL_PASSWORD}
   MAIL_ENCRYPTION: tls
   MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
   MQTT_HOST: mqtt
   MQTT_PORT: 1883
   MQTT_USERNAME: ${MQTT_USERNAME}
-  MQTT_PASSWORD: ${MQTT_PASSWORD}
   AI_ENGINE_URL: http://ai_engine:8000
 
 services:
@@ -86,8 +87,10 @@ services:
       - DB_HOST=db
       - DB_DATABASE=asthma_db
       - DB_USERNAME=${DB_USERNAME}
-      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_PASSWORD_FILE=/run/secrets/db_password
       - MODEL_DIR=/app/models
+    secrets:
+      - db_password
     volumes:
       - ai_models:/app/models   # per-user models survive rebuilds/redeploys
     depends_on:
@@ -100,8 +103,11 @@ services:
       - TZ=Asia/Kuala_Lumpur
       - MYSQL_DATABASE=asthma_db
       - MYSQL_USER=${DB_USERNAME}
-      - MYSQL_PASSWORD=${DB_PASSWORD}
-      - MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
+      - MYSQL_PASSWORD_FILE=/run/secrets/db_password
+      - MYSQL_ROOT_PASSWORD_FILE=/run/secrets/db_root_password
+    secrets:
+      - db_password
+      - db_root_password
     volumes:
       - dbdata:/var/lib/mysql
 
@@ -118,14 +124,16 @@ services:
       - ./mosquitto/log:/mosquitto/log
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:latest@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
     container_name: cloudflared_tunnel
+    secrets:
+      - tunnel_token
     restart: unless-stopped
-    # The token goes in the environment, not the command line, so it never
-    # shows in docker ps or in the container's command.
+    # The token is read from a file, not the environment or the command line, so it
+    # never shows in docker ps, docker inspect or the container's command.
     command: tunnel --no-autoupdate run
     environment:
-      - TUNNEL_TOKEN=${CLOUDFLARE_TOKEN}
+      - TUNNEL_TOKEN_FILE=/run/secrets/tunnel_token
 
   scheduler:
     image: webdevops/php:8.2-alpine
@@ -143,3 +151,12 @@ services:
 volumes:
   dbdata:
   ai_models:
+
+# Folder 700 root, files 444: mysql and cloudflared do not run as root and must read them.
+secrets:
+  tunnel_token:
+    file: ./secrets/tunnel_token
+  db_password:
+    file: ./secrets/db_password
+  db_root_password:
+    file: ./secrets/db_root_password

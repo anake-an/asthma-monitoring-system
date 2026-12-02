@@ -152,10 +152,17 @@ asthma-monitoring-system/
    ```bash
    git clone https://github.com/anake-an/asthma-monitoring-system.git
    cd asthma-monitoring-system
-   cp .env.example .env                 # fill in DB, mail, MQTT and Cloudflare values
-   cp backend/.env.example backend/.env
+   cp .env.example .env                 # usernames and other non-secret values
+   cp backend/.env.example backend/.env # DB_PASSWORD, MAIL_PASSWORD, MQTT_PASSWORD go here
+   sudo mkdir -m 700 secrets            # one value per file, no other text
+   printf '%s' 'DB_PASSWORD'       | sudo tee secrets/db_password >/dev/null
+   printf '%s' 'DB_ROOT_PASSWORD'  | sudo tee secrets/db_root_password >/dev/null
+   printf '%s' 'CLOUDFLARE_TOKEN'  | sudo tee secrets/tunnel_token >/dev/null
+   sudo chmod 444 secrets/*             # mysql and cloudflared do not run as root
    ```
-   In `backend/.env`, set **`FRONTEND_URL`** to the exact address the dashboard is served at (invitation, password-reset and alert emails link to it), **`VAPID_SUBJECT`** to a `mailto:` address you read (iPhones reject pushes without it), and **`FIRMWARE_UPLOAD_TOKEN`** to a long random value if GitHub Actions should publish firmware.
+   Passwords and the tunnel token live in these files, not in container environment variables, so `docker inspect` does not show them. `secrets/db_password` and `DB_PASSWORD` in `backend/.env` must match.
+
+   In `backend/.env`, also set **`FRONTEND_URL`** to the exact address the dashboard is served at (invitation, password-reset and alert emails link to it), **`VAPID_SUBJECT`** to a `mailto:` address you read (iPhones reject pushes without it), and **`FIRMWARE_UPLOAD_TOKEN`** to a long random value if GitHub Actions should publish firmware.
 
 2. **Broker credentials** (once per server, the broker will not start without them)
    ```bash
@@ -166,7 +173,7 @@ asthma-monitoring-system/
      mosquitto_passwd -b /mosquitto/config/passwd respirosync_device 'DEVICE_PASSWORD'
    sudo chown 1883:1883 mosquitto/config/passwd && sudo chmod 600 mosquitto/config/passwd
    ```
-   Put `BACKEND_PASSWORD` in `.env` as `MQTT_PASSWORD`, and `DEVICE_PASSWORD` in the firmware's `secrets.h`.
+   Put `BACKEND_PASSWORD` in `backend/.env` as `MQTT_PASSWORD`, and `DEVICE_PASSWORD` in the firmware's `secrets.h`.
 
 3. **Boot**
    ```bash

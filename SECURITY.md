@@ -31,4 +31,4 @@ This is a student project maintained by a small team, so there is no guaranteed 
 
 ## Secrets
 
-No credentials are stored in this repository. `.env`, `backend/.env`, `mosquitto/config/passwd` and `hardware/esp32_firmware/secrets.h` are gitignored and created on each installation from the `*.example` files. If you ever find a real secret in the history, report it as a vulnerability.
+No credentials are stored in this repository. `.env`, `backend/.env`, `secrets/`, `mosquitto/config/passwd` and `hardware/esp32_firmware/secrets.h` are gitignored and created on each installation (the first two from the `*.example` files). Passwords and the tunnel token are kept in files (`secrets/` as Docker secrets, `backend/.env` for Laravel), not in container environment variables, so `docker inspect` does not show them. If you ever find a real secret in the history, report it as a vulnerability.

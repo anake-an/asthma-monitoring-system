@@ -10,7 +10,7 @@ All notable changes to RespiroSync. Format based on [Keep a Changelog](https://k
 - **No service worker errors from other sites:** the service worker now passes only this site's requests through, so a blocked Cloudflare analytics beacon no longer shows as an uncaught error in the console.
 
 ### Security
-- **Tunnel token out of the command line:** cloudflared now reads its token from `TUNNEL_TOKEN` in its environment, filled from `CLOUDFLARE_TOKEN` in `.env` as before. It no longer shows in `docker ps` or in the container's command, which anything that can list containers could read.
+- **Secrets out of container settings:** the tunnel token and the database passwords are now files in `secrets/` (`tunnel_token`, `db_password`, `db_root_password`), read through `TUNNEL_TOKEN_FILE`, `MYSQL_*_PASSWORD_FILE` and a new `DB_PASSWORD_FILE` in the AI engine. Laravel's DB, mail and MQTT passwords come from `backend/.env`. None of them shows in `docker ps`, `docker inspect` or a container's command any more. The cloudflared image is pinned by digest.
 - **Dashboard on Next.js 16.4.3 and React 19** (was Next.js 14.2.35, React 18). Next.js 14 gets no more security fixes, and its open advisories include critical remote code execution in the Image Optimization API (GHSA-2xp9-vwfh-vxw4, GHSA-2464-fhr4-w9xw). `npm audit` now lists only 3 moderate advisories, all in Tailwind CSS 3's build tooling.
     - The frontend container runs Node 22; Node 20 is end of life.
     - `next build` uses Turbopack; the CSS is now in `.next/static/chunks/`.
