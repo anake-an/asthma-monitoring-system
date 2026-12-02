@@ -34,12 +34,24 @@ from sqlalchemy.engine import URL
 
 app = FastAPI(title="RespiroSync AI Engine")
 
+
+def _db_password() -> str:
+    """DB_PASSWORD if set, else the file named by DB_PASSWORD_FILE (a Docker secret), else ""."""
+    if os.getenv("DB_PASSWORD"):
+        return os.environ["DB_PASSWORD"]
+    path = os.getenv("DB_PASSWORD_FILE")
+    if path:
+        with open(path, encoding="utf-8") as f:
+            return f.read().rstrip("\r\n")
+    return ""
+
+
 # Built from parts, not pasted into a string: a password containing '@', ':' or '/' would
 # otherwise be split in the wrong place (it was: "Unknown MySQL server host '...@db'").
 DB_URL = os.getenv("DB_URL") or URL.create(
     "mysql+mysqlconnector",
     username=os.getenv("DB_USERNAME", ""),
-    password=os.getenv("DB_PASSWORD", ""),
+    password=_db_password(),
     host=os.getenv("DB_HOST", "db"),
     database=os.getenv("DB_DATABASE", "asthma_db"),
 )

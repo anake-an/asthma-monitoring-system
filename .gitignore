@@ -7,6 +7,10 @@ Thumbs.db
 .env.local
 .env.*.local
 
+# Docker secrets (DB passwords, tunnel token) and compose backups made on the server
+/secrets/
+docker-compose.yaml.bak-*
+
 # Node.js
 frontend/node_modules/
 frontend/.next/
